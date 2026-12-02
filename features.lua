@@ -1,7 +1,8 @@
 --[[
 	CURRYV4 :: src/features.lua
-	Every module, wired to its tab. Toggles write to S; the loop in loop.lua acts on S.
-	No behaviour lives here beyond small per-toggle state resets.
+	Every module, wired to its tab. Toggles write to S; the loop acts on S.
+	Order matters: a category is created and filled immediately, because addModule
+	parents to the newest page.
 ]]
 
 local C = _G.CURRYV4
@@ -9,26 +10,22 @@ if not C or not C.addModule then error("CURRYV4: ui not loaded", 0) end
 if not C.fireAttack then error("CURRYV4: attack not loaded", 0) end
 
 local LP, Players = C.LP, C.Players
-local S, rows = C.S, C.rows
+local S, toggles = C.S, C.toggles
 local addModule, addSlider, addButton = C.addModule, C.addSlider, C.addButton
 local newCat, addPage = C.newCat, C.addPage
-local toast, note = C.toast, C.note
+local toast = C.toast
 local clearESP, clearChams, clearTracers = C.clearESP, C.clearChams, C.clearTracers
 local clearChest, clearBeds, clearHitbox = C.clearChest, C.clearBeds, C.clearHitbox
 local setFullbright, setSpeed, getTool, raiseRay = C.setFullbright, C.setSpeed, C.getTool, C.raiseRay
 local fireAttack, canSee = C.fireAttack, C.canSee
 
--- ===== categories =====
-newCat("Combat", "C"); pgCombat = addPage()
-newCat("Blatant", "B"); pgBlatant = addPage()
-newCat("Render", "R"); pgRender = addPage()
-newCat("World", "W"); pgWorld = addPage()
-newCat("Utility", "U"); pgUtility = addPage()
+-- ===== Combat =====
+newCat("Combat", "C")
+addPage()
 
 addModule("Kill Aura", {
 	cb = function(v)
 		S.ka = v
-		kaAcc = 0
 		if v then
 			local t = getTool("weapon")
 			if t then pcall(function() t:Activate() end) end
@@ -68,7 +65,7 @@ addModule("HitBoxes", {
 
 addModule("Velocity", { cb = function(v) S.velocity = v; C.velAnchor = nil end })
 addModule("AutoClicker", {
-	cb = function(v) S.autoclick = v; acAcc = 0 end,
+	cb = function(v) S.autoclick = v end,
 	settings = function(sub)
 		addSlider(sub, "CPS", 4, 60, 20, function(v) S.cps = v end)
 	end,
@@ -83,6 +80,10 @@ addModule("AutoTool", {
 		end
 	end,
 })
+
+-- ===== Blatant =====
+newCat("Blatant", "B")
+addPage()
 
 addModule("Fly", { cb = function(v) S.fly = v end })
 addModule("Speed", {
@@ -100,20 +101,26 @@ addModule("LongJump", {
 addModule("NoFall", { cb = function(v) S.nofall = v end })
 addModule("AntiVoid", { cb = function(v) S.antvoid = v; if v then C.lastGround = nil end end })
 addModule("Blink", { cb = function(v) S.blink = v; C.blinkHold = nil end })
-addModule("Phase", { cb = function(v)
-	S.phase = v
-	if not v and LP.Character then
-		for _, p in ipairs(LP.Character:GetDescendants()) do
-			if p:IsA("BasePart") then p.CanCollide = true end
+addModule("Phase", {
+	cb = function(v)
+		S.phase = v
+		if not v and LP.Character then
+			for _, p in ipairs(LP.Character:GetDescendants()) do
+				if p:IsA("BasePart") then p.CanCollide = true end
+			end
 		end
-	end
-end })
+	end,
+})
 addModule("Spinbot", {
-	cb = function(v) S.spin = v; spinTick = 0 end,
+	cb = function(v) S.spin = v end,
 	settings = function(sub)
 		addSlider(sub, "Speed", 60, 720, 320, function(v) S.spinSpeed = v end)
 	end,
 })
+
+-- ===== Render =====
+newCat("Render", "R")
+addPage()
 
 addModule("Player ESP", { cb = function(v) S.esp = v; if not v then clearESP() end end })
 addModule("Kit ESP", { cb = function(v) S.kitesp = v end, def = true })
@@ -122,9 +129,13 @@ addModule("Tracers", { cb = function(v) S.tracers = v; if not v then clearTracer
 addModule("Chest ESP", { cb = function(v) S.chestesp = v; if not v then clearChest() end end })
 addModule("Bed ESP", { cb = function(v) S.bedesp = v; if not v then clearBeds() end end })
 addModule("Fullbright", { cb = function(v) S.fullbright = v; setFullbright(v) end })
-addModule("Watermark", { cb = function(v) S.watermark = v; if mark then mark.Visible = v end end, def = true })
+addModule("Watermark", { cb = function(v) S.watermark = v; if C.mark then C.mark.Visible = v end end, def = true })
 
-addModule("Bed Nuker", { cb = function(v) S.nuke = v; if v then C.bedRefresh = 0 end end })
+-- ===== World =====
+newCat("World", "W")
+local pgWorld = addPage()
+
+addModule("Bed Nuker", { cb = function(v) S.nuke = v end })
 addSlider(pgWorld, "Nuke Range", 6, 40, 22, function(v) S.nukeRange = v end)
 addSlider(pgWorld, "Nuke Hits/s", 1, 20, 6, function(v) S.nukeHits = v end)
 addModule("Skip Own Bed", { cb = function(v) S.skipOwn = v end, def = true })
@@ -155,6 +166,10 @@ addButton(pgWorld, "TP to own bed", function()
 end)
 addButton(pgWorld, "Refresh bed list", function() collectBeds() end)
 
+-- ===== Utility =====
+newCat("Utility", "U")
+local pgUtility = addPage()
+
 addModule("Anti AFK", { cb = function(v) S.antiafk = v end })
 addSlider(pgUtility, "Ping limit (ms)", 100, 600, 250, function(v) S.pingLimit = v end)
 addButton(pgUtility, "DISABLE ALL", function()
@@ -163,7 +178,8 @@ addButton(pgUtility, "DISABLE ALL", function()
 		if type(v) == "boolean" then S[k] = false end
 	end
 	clearHitbox(); clearESP(); clearChams(); clearTracers(); clearChest(); clearBeds()
-	setFullbright(false); setSpeed(false); C.velAnchor = nil; C.blinkHold = nil
+	setFullbright(false); setSpeed(false)
+	C.velAnchor = nil; C.blinkHold = nil
 end)
 addButton(pgUtility, "Unload CURRYV4", function() if _G.CURRYV4_UNLOAD then _G.CURRYV4_UNLOAD() end end)
-addButton(pgUtility, "Re-center window", function() win.Position = UDim2.fromScale(0.5, 0.45) end)
+addButton(pgUtility, "Re-center window", function() if C.win then C.win.Position = UDim2.fromScale(0.5, 0.45) end end)
