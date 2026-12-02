@@ -28,7 +28,7 @@ local WORD     = "CURRYV4"
 
 local S = {
 	ka = false, range = 26, hitreg = 36, teamCheck = true,
-	face = true, itemsOnly = true, reqSword = true,
+	face = true, itemsOnly = true, reqSword = true, los = true,
 	hitbox = false, hitboxSize = 18,
 	autoclick = false, cps = 20,
 	esp = false, kitesp = true, bedesp = false, fullbright = false,
@@ -343,6 +343,21 @@ local function getTool(match)
 	return nil
 end
 
+local losParams = RaycastParams.new()
+losParams.FilterType = Enum.RaycastFilterType.Exclude
+losParams.IgnoreWater = true
+
+local function canSee(fromPos, toPos, targetChar)
+	local delta = toPos - fromPos
+	if delta.Magnitude < 0.5 then return true end
+	losParams.FilterDescendantsInstances = { LP.Character }
+	local hit = workspace:Raycast(fromPos, delta, losParams)
+	if not hit then return true end
+	if hit.Instance:IsDescendantOf(LP.Character) then return true end
+	if targetChar and hit.Instance:IsDescendantOf(targetChar) then return true end
+	return false
+end
+
 local function kitName(p)
 	local a = p:GetAttribute("Kit")
 	if type(a) == "string" and a ~= "" then return a end
@@ -476,6 +491,7 @@ do
 end
 
 local tryCount, okCount = 0, 0
+local losChecks, losBlocked = 0, 0
 
 local function findAttackRemote()
 	if attackRemote then return attackRemote end
@@ -550,6 +566,7 @@ addSlider(combat, "Hitreg", 4, 60, 36, function(v) S.hitreg = v end)
 addRow(combat, "Face Target", function(v) S.face = v end, true)
 addRow(combat, "Items Only", function(v) S.itemsOnly = v end, true)
 addRow(combat, "Require Sword", function(v) S.reqSword = v end, true)
+addRow(combat, "Line of Sight", function(v) S.los = v end, true)
 addRow(combat, "Team Check", function(v) S.teamCheck = v end, true)
 addRow(combat, "Hitbox Expander", function(v) S.hitbox = v; if not v then clearHitbox() end end)
 addSlider(combat, "Hitbox Size", 6, 30, 18, function(v) S.hitboxSize = v end)
@@ -592,9 +609,10 @@ task.spawn(function()
 	while gui.Parent do
 		task.wait(2)
 		if S.ka then
-			print(string.format("[CURRYV4] KA swings=%d calls_ok=%d remote=%s cap=%d",
-				tryCount, okCount, attackRemote and attackRemote.Name or "none", S.range))
-			tryCount, okCount = 0, 0
+			print(string.format("[CURRYV4] KA swings=%d calls_ok=%d remote=%s cap=%d los=%s blocked=%d/%d",
+				tryCount, okCount, attackRemote and attackRemote.Name or "none", S.range,
+				S.los and "on" or "off", losBlocked, losChecks))
+			tryCount, okCount, losBlocked, losChecks = 0, 0, 0, 0
 		end
 	end
 end)
@@ -746,7 +764,7 @@ table.insert(conns, RS.Heartbeat:Connect(function(dt)
 	-- kill aura
 	local sword = getTool("weapon")
 	if S.ka and (sword or not S.reqSword) then
-		local best, bestD
+		local cands = {}
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= LP then
 				local c = p.Character
@@ -756,12 +774,17 @@ table.insert(conns, RS.Heartbeat:Connect(function(dt)
 					local okTeam = not (S.teamCheck and LP.Team and p.Team == LP.Team)
 					local okItem = (not S.itemsOnly) or (c:FindFirstChildOfClass("Tool") ~= nil)
 					local d = (pr.Position - hrp.Position).Magnitude
-					if okTeam and okItem and d <= S.range and (not bestD or d < bestD) then
-						best, bestD = pr, d
+					if okTeam and okItem and d <= S.range then
+						table.insert(cands, { pr = pr, c = c, d = d })
 					end
 				end
 			end
 		end
+		if #cands > 1 then
+			table.sort(cands, function(a, b) return a.d < b.d end)
+		end
+		local best = cands[1] and cands[1].pr
+		local bestD = cands[1] and cands[1].d
 		if best and sword then
 			if S.face and bestD > 6 then
 				local flat = Vector3.new(best.Position.X, hrp.Position.Y, best.Position.Z)
@@ -772,7 +795,18 @@ table.insert(conns, RS.Heartbeat:Connect(function(dt)
 			kaAcc = kaAcc + dt
 			if kaAcc >= 1 / math.max(S.hitreg, 1) then
 				kaAcc = 0
-				fireAttack(best, sword)
+				local target = cands[1]
+				if S.los then
+					target = nil
+					for i = 1, math.min(#cands, 5) do
+						losChecks = losChecks + 1
+						if canSee(hrp.Position, cands[i].pr.Position, cands[i].c) then
+							target = cands[i]
+							break
+						end
+					end
+				end
+				if target then fireAttack(target.pr, sword) else losBlocked = losBlocked + 1 end
 			end
 		end
 	end
